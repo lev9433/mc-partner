@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Server Panel</title>
+<style>
+  :root{--bg:#0f1218;--card:#181d27;--line:#2a3140;--txt:#e6e9ef;--mut:#8b93a5;--acc:#4f8cff;--ok:#3ecf8e;--bad:#ff5d6c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:17px;margin:0}
+  .pill{font-size:12px;padding:2px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+  .pill.on{color:var(--ok);border-color:var(--ok)}
+  nav{display:flex;gap:6px;margin-left:auto}
+  nav button{background:none;border:1px solid var(--line);color:var(--txt);padding:6px 14px;border-radius:8px;cursor:pointer}
+  nav button.active{background:var(--acc);border-color:var(--acc)}
+  main{max-width:960px;margin:0 auto;padding:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px}
+  h2{font-size:16px;margin:0 0 10px}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  input,textarea{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:9px 11px;font:inherit}
+  textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;resize:vertical}
+  button.btn{background:var(--acc);color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer;font:inherit}
+  button.btn.sec{background:transparent;border:1px solid var(--line);color:var(--txt)}
+  button.btn.bad{background:var(--bad)}
+  button.btn.small{padding:3px 9px;font-size:13px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .hint{font-size:13px;color:var(--mut)}
+  .warn{border-left:3px solid var(--bad);padding:6px 12px;background:#2a1a1e;border-radius:6px;font-size:13px;margin:10px 0}
+  code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+  .pub{word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;user-select:all}
+  table{width:100%;border-collapse:collapse}
+  td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+  th{color:var(--mut);font-weight:500;font-size:12px}
+  td.act{text-align:right;white-space:nowrap}
+  tr.item:hover{background:#1d2330}
+  .name{cursor:pointer}
+  .crumbs{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:14px}
+  .crumbs a{color:var(--acc);cursor:pointer}
+  #status{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);padding:9px 16px;border-radius:10px;display:none;max-width:90vw;z-index:20}
+  #status.err{border-color:var(--bad)}
+  #status.ok{border-color:var(--ok)}
+  dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:12px;width:min(900px,94vw);padding:16px}
+  dialog::backdrop{background:#000a}
+  pre#out{background:#000;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:300px;overflow:auto;white-space:pre-wrap;margin:10px 0 0}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Server Panel</h1>
+  <span class="pill" id="pill">nicht verbunden</span>
+  <nav>
+    <button id="tabKey" class="active">Schlüssel</button>
+    <button id="tabFiles">Dateien</button>
+  </nav>
+</header>
+
+<main>
+<!-- ============ SCHLÜSSEL ============ -->
+<section id="viewKey">
+  <div class="card">
+    <h2>1. Schlüssel erzeugen</h2>
+    <p class="hint">Der Schlüssel (Ed25519) wird direkt in deinem Browser erzeugt. Der private Teil verlässt dein Gerät nie. Zum Anmelden wird nur eine Signatur an den Server geschickt.</p>
+    <label for="label">Name / Kommentar</label>
+    <input id="label" placeholder="z.B. mein-pc" value="server-panel">
+    <label for="pass">Passwort zum Verschlüsseln des privaten Schlüssels (empfohlen)</label>
+    <input id="pass" type="password" placeholder="leer = unverschlüsselt im Browser gespeichert" autocomplete="new-password">
+    <div class="row"><button class="btn" id="gen">Schlüssel erzeugen</button></div>
+  </div>
+
+  <div class="card" id="keyCard">
+    <h2>2. Öffentlicher Schlüssel</h2>
+    <div id="noKey" class="hint">Noch kein Schlüssel vorhanden.</div>
+    <div id="hasKey" class="hidden">
+      <p class="hint">Diese Zeile trägst du auf dem Server in die Datei <code>agent_keys.txt</code> des Agents ein (eine Zeile pro Schlüssel):</p>
+      <div class="pub mono" id="pubLine"></div>
+      <div class="row">
+        <button class="btn sec" id="copyPub">Kopieren</button>
+        <button class="btn sec" id="exportKey">Backup herunterladen</button>
+        <label class="btn sec" style="margin:0;color:var(--txt)">Backup importieren<input type="file" id="importKey" accept=".json" class="hidden"></label>
+        <button class="btn bad" id="delKey">Schlüssel löschen</button>
+      </div>
+      <div class="warn">Das Backup enthält deinen privaten Schlüssel (verschlüsselt, falls du ein Passwort gesetzt hast). Gib es niemandem. Es funktioniert nur für dieses Panel, nicht für ein normales <code>ssh</code> im Terminal.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DATEIEN ============ -->
+<section id="viewFiles" class="hidden">
+  <div class="card" id="loginCard">
+    <h2>Mit Server verbinden</h2>
+    <label for="agent">Agent-URL (https)</label>
+    <input id="agent" placeholder="https://panel.meinserver.de">
+    <div id="unlockRow" class="hidden">
+      <label for="unlock">Passwort für deinen Schlüssel</label>
+      <input id="unlock" type="password" autocomplete="current-password">
+    </div>
+    <div class="row"><button class="btn" id="connect">Verbinden</button></div>
+  </div>
+
+  <div class="card hidden" id="fmCard">
+    <div class="row" style="margin-top:0;justify-content:space-between">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="row" style="margin:0">
+        <button class="btn sec small" id="bUp">↑ Hoch</button>
+        <button class="btn sec small" id="bRef">↻</button>
+        <button class="btn sec small" id="bMkdir">Neuer Ordner</button>
+        <button class="btn sec small" id="bNew">Neue Datei</button>
+        <label class="btn small" style="margin:0;color:#fff">Hochladen<input type="file" id="upl" multiple class="hidden"></label>
+        <button class="btn sec small" id="bOut">Abmelden</button>
+      </div>
+    </div>
+    <table style="margin-top:12px">
+      <thead><tr><th>Name</th><th>Größe</th><th>Geändert</th><th></th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </div>
+
+  <div class="card hidden" id="execCard">
+    <h2>Befehl ausführen</h2>
+    <div class="row" style="margin-top:0"><input id="cmd" class="mono" placeholder="z.B. ls -la" style="flex:1"><button class="btn" id="run">Ausführen</button></div>
+    <pre id="out" class="hidden"></pre>
+  </div>
+</section>
+</main>
+
+<dialog id="editor">
+  <div class="row" style="margin-top:0;justify-content:space-between"><strong id="edName"></strong>
+    <div class="row" style="margin:0"><button class="btn" id="edSave">Speichern</button><button class="btn sec" id="edClose">Schließen</button></div></div>
+  <textarea id="edText" rows="24" spellcheck="false" style="margin-top:12px"></textarea>
+</dialog>
+
+<div id="status"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const enc = new TextEncoder();
+let base = "", token = "", cwd = "", canExec = false, editPath = "";
+
+/* ---------- Hilfsfunktionen ---------- */
+const b64 = u => btoa(String.fromCharCode(...u));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function concat(...arr){const o=new Uint8Array(arr.reduce((n,a)=>n+a.length,0));let p=0;for(const a of arr){o.set(a,p);p+=a.length}return o}
+function sshString(bytes){const o=new Uint8Array(4+bytes.length);new DataView(o.buffer).setUint32(0,bytes.length);o.set(bytes,4);return o}
+function opensshPub(raw,label){return "ssh-ed25519 "+b64(concat(sshString(enc.encode("ssh-ed25519")),sshString(raw)))+" "+label}
+let tmr;
+function say(msg,type=""){const s=$("#status");s.textContent=msg;s.className=type;s.style.display="block";clearTimeout(tmr);tmr=setTimeout(()=>s.style.display="none",type==="err"?6000:3000)}
+function fmtSize(n){if(n==null)return"";const u=["B","KB","MB","GB"];let i=0;while(n>=1024&&i<3){n/=1024;i++}return (i?n.toFixed(1):n)+" "+u[i]}
+function fmtDate(t){return new Date(t*1000).toLocaleString("de-DE",{dateStyle:"short",timeStyle:"short"})}
+function stored(){try{return JSON.parse(localStorage.getItem("panelKey")||"null")}catch{return null}}
+
+/* ---------- Tabs ---------- */
+function tab(name){
+  $("#viewKey").classList.toggle("hidden",name!=="key");
+  $("#viewFiles").classList.toggle("hidden",name!=="files");
+  $("#tabKey").classList.toggle("active",name==="key");
+  $("#tabFiles").classList.toggle("active",name==="files");
+  if(name==="files")prepLogin();
+}
+$("#tabKey").onclick=()=>tab("key");
+$("#tabFiles").onclick=()=>tab("files");
+
+/* ---------- Schlüssel ---------- */
+async function deriveKey(pass,salt){
+  const km=await crypto.subtle.importKey("raw",enc.encode(pass),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:250000,hash:"SHA-256"},km,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+function renderKey(){
+  const k=stored();
+  $("#noKey").classList.toggle("hidden",!!k);
+  $("#hasKey").classList.toggle("hidden",!k);
+  if(k)$("#pubLine").textContent=k.pub;
+}
+$("#gen").onclick=async()=>{
+  if(stored()&&!confirm("Es gibt schon einen Schlüssel. Wirklich überschreiben? Der alte ist dann weg (außer du hast ein Backup)."))return;
+  const label=($("#label").value.trim()||"server-panel").replace(/\s+/g,"-");
+  const pass=$("#pass").value;
+  let kp;
+  try{kp=await crypto.subtle.generateKey({name:"Ed25519"},true,["sign","verify"])}
+  catch(e){return say("Dein Browser unterstützt Ed25519 nicht. Nutze aktuelles Chrome, Edge, Firefox oder Safari.","err")}
+  const pk8=new Uint8Array(await crypto.subtle.exportKey("pkcs8",kp.privateKey));
+  const raw=new Uint8Array(await crypto.subtle.exportKey("raw",kp.publicKey));
+  const rec={pub:opensshPub(raw,label),enc:false};
+  if(pass){
+    const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+    const key=await deriveKey(pass,salt);
+    rec.enc=true;rec.salt=b64(salt);rec.iv=b64(iv);
+    rec.data=b64(new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,pk8)));
+  }else rec.data=b64(pk8);
+  localStorage.setItem("panelKey",JSON.stringify(rec));
+  $("#pass").value="";
+  renderKey();say("Schlüssel erzeugt. Trag jetzt die öffentliche Zeile im Agent ein.","ok");
+};
+$("#copyPub").onclick=async()=>{await navigator.clipboard.writeText(stored().pub);say("Kopiert","ok")};
+$("#delKey").onclick=()=>{if(confirm("Schlüssel wirklich aus diesem Browser löschen?")){localStorage.removeItem("panelKey");logout();renderKey()}};
+$("#exportKey").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([localStorage.getItem("panelKey")],{type:"application/json"}));
+  a.download="server-panel-key-backup.json";a.click();
+};
+$("#importKey").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text());if(!j.pub||!j.data)throw 0;localStorage.setItem("panelKey",JSON.stringify(j));renderKey();say("Backup importiert","ok")}
+  catch{say("Ungültige Backup-Datei","err")}
+  e.target.value="";
+};
+async function getPrivateKey(){
+  const k=stored();if(!k)throw new Error("Erst auf dem Tab „Schlüssel“ einen Schlüssel erzeugen");
+  let pk8;
+  if(k.enc){
+    const pass=$("#unlock").value;if(!pass)throw new Error("Bitte Schlüssel-Passwort eingeben");
+    try{
+      const key=await deriveKey(pass,unb64(k.salt));
+      pk8=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(k.iv)},key,unb64(k.data)));
+    }catch{throw new Error("Falsches Schlüssel-Passwort")}
+  }else pk8=unb64(k.data);
+  return crypto.subtle.importKey("pkcs8",pk8,{name:"Ed25519"},false,["sign"]);
+}
+
+/* ---------- API ---------- */
+async function api(path,{method="GET",json,body,auth=true,raw=false}={}){
+  const h={};if(auth)h.Authorization="Bearer "+token;
+  if(json!==undefined){h["Content-Type"]="application/json";body=JSON.stringify(json)}
+  let res;
+  try{res=await fetch(base+path,{method,headers:h,body})}
+  catch{throw new Error("Agent nicht erreichbar (URL, https und CORS prüfen)")}
+  if(res.status===401&&auth){logout();throw new Error("Sitzung abgelaufen, bitte neu verbinden")}
+  if(!res.ok){let m=res.statusText;try{m=(await res.json()).error||m}catch{}throw new Error(m)}
+  return raw?res:res.json();
+}
+const q=p=>"?path="+encodeURIComponent(p);
+
+/* ---------- Login ---------- */
+function prepLogin(){
+  $("#agent").value=localStorage.getItem("agentUrl")||"";
+  const k=stored();
+  $("#unlockRow").classList.toggle("hidden",!(k&&k.enc));
+}
+function logout(){
+  token="";$("#pill").textContent="nicht verbunden";$("#pill").classList.remove("on");
+  $("#loginCard").classList.remove("hidden");$("#fmCard").classList.add("hidden");$("#execCard").classList.add("hidden");
+}
+$("#bOut").onclick=logout;
+$("#connect").onclick=async()=>{
+  try{
+    base=$("#agent").value.trim().replace(/\/+$/,"");
+    if(!/^https?:\/\//.test(base))throw new Error("Bitte eine vollständige URL angeben");
+    localStorage.setItem("agentUrl",base);
+    const priv=await getPrivateKey();
+    const {nonce}=await api("/api/challenge",{auth:false});
+    const sig=new Uint8Array(await crypto.subtle.sign({name:"Ed25519"},priv,enc.encode("server-panel-login:"+nonce)));
+    const r=await api("/api/login",{method:"POST",auth:false,json:{nonce,signature:b64(sig)}});
+    token=r.token;canExec=!!r.exec;
+    $("#unlock").value="";
+    $("#pill").textContent="verbunden";$("#pill").classList.add("on");
+    $("#loginCard").classList.add("hidden");$("#fmCard").classList.remove("hidden");
+    $("#execCard").classList.toggle("hidden",!canExec);
+    cwd="";await load("");
+  }catch(e){say(e.message,"err")}
+};
+
+/* ---------- Dateimanager ---------- */
+const join=(a,b)=>a?a+"/"+b:b;
+async function load(path){
+  try{
+    const r=await api("/api/list"+q(path));
+    cwd=r.path;renderCrumbs();
+    const tb=$("#list");tb.replaceChildren();
+    if(!r.entries.length){const tr=tb.insertRow();const td=tr.insertCell();td.colSpan=4;td.className="hint";td.textContent="Ordner ist leer"}
+    for(const e of r.entries){
+      const tr=tb.insertRow();tr.className="item";
+      const n=tr.insertCell();n.className="name";n.textContent=(e.dir?"📁 ":"📄 ")+e.name;
+      n.onclick=()=>e.dir?load(join(cwd,e.name)):edit(join(cwd,e.name));
+      tr.insertCell().textContent=e.dir?"":fmtSize(e.size);
+      tr.insertCell().textContent=fmtDate(e.mtime);
+      const a=tr.insertCell();a.className="act";
+      const mk=(t,fn,cls="")=>{const b=document.createElement("button");b.className="btn sec small "+cls;b.textContent=t;b.style.marginLeft="4px";b.onclick=fn;a.appendChild(b)};
+      if(!e.dir){mk("Bearbeiten",()=>edit(join(cwd,e.name)));mk("Download",()=>download(join(cwd,e.name),e.name))}
+      mk("Umbenennen",()=>rename(e.name));
+      mk("Löschen",()=>del(e.name,e.dir),"bad");
+    }
+  }catch(e){say(e.message,"err")}
+}
+function renderCrumbs(){
+  const c=$("#crumbs");c.replaceChildren();
+  const add=(t,p)=>{const a=document.createElement("a");a.textContent=t;a.onclick=()=>load(p);c.appendChild(a)};
+  add("/","");let acc="";
+  for(const part of cwd.split("/").filter(Boolean)){acc=join(acc,part);c.append(" › ");add(part,acc)}
+}
+$("#bUp").onclick=()=>load(cwd.split("/").slice(0,-1).join("/"));
+$("#bRef").onclick=()=>load(cwd);
+$("#bMkdir").onclick=async()=>{
+  const n=prompt("Name des neuen Ordners:");if(!n)return;
+  try{await api("/api/mkdir",{method:"POST",json:{path:join(cwd,n)}});load(cwd)}catch(e){say(e.message,"err")}
+};
+$("#bNew").onclick=()=>{const n=prompt("Name der neuen Datei:");if(!n)return;edit(join(cwd,n),true)};
+async function rename(old){
+  const n=prompt("Neuer Name:",old);if(!n||n===old)return;
+  try{await api("/api/rename",{method:"POST",json:{from:join(cwd,old),to:join(cwd,n)}});load(cwd)}catch(e){say(e.message,"err")}
+}
+async function del(name,dir){
+  if(!confirm((dir?"Ordner samt Inhalt ":"Datei ")+"„"+name+"“ wirklich löschen?"))return;
+  try{await api("/api/delete",{method:"POST",json:{path:join(cwd,name)}});load(cwd)}catch(e){say(e.message,"err")}
+}
+async function download(path,name){
+  try{
+    const res=await api("/api/download"+q(path),{raw:true});
+    const a=document.createElement("a");a.href=URL.createObjectURL(await res.blob());a.download=name;a.click();
+  }catch(e){say(e.message,"err")}
+}
+$("#upl").onchange=async e=>{
+  for(const f of e.target.files){
+    const fd=new FormData();fd.append("path",cwd);fd.append("file",f,f.name);
+    try{await api("/api/upload",{method:"POST",body:fd});say("Hochgeladen: "+f.name,"ok")}catch(err){say(err.message,"err")}
+  }
+  e.target.value="";load(cwd);
+};
+
+/* ---------- Editor ---------- */
+async function edit(path,isNew=false){
+  try{
+    $("#edText").value=isNew?"":(await api("/api/read"+q(path))).content;
+    editPath=path;$("#edName").textContent=path;$("#editor").showModal();
+  }catch(e){say(e.message,"err")}
+}
+$("#edSave").onclick=async()=>{
+  try{await api("/api/write",{method:"POST",json:{path:editPath,content:$("#edText").value}});say("Gespeichert","ok");load(cwd)}
+  catch(e){say(e.message,"err")}
+};
+$("#edClose").onclick=()=>$("#editor").close();
+
+/* ---------- Befehle ---------- */
+async function run(){
+  const cmd=$("#cmd").value.trim();if(!cmd)return;
+  const out=$("#out");out.classList.remove("hidden");out.textContent="…";
+  try{const r=await api("/api/exec",{method:"POST",json:{cwd,cmd}});out.textContent=r.output||"(keine Ausgabe)"}
+  catch(e){out.textContent=e.message}
+}
+$("#run").onclick=run;
+$("#cmd").onkeydown=e=>{if(e.key==="Enter")run()};
+
+renderKey();
+</script>
+</body>
+</html>
